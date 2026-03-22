@@ -1,0 +1,61 @@
+@import '~@fluentui/react/dist/sass/References.scss';
+
+.extensionsList {
+  overflow: auto;
+  padding: 1em;
+  color: "[theme:bodyText, default: #323130]";
+  color: var(--bodyText);
+}
+
+.extensionsTable {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1em;
+  table-layout: fixed;
+
+  th, td {
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 1px solid "[theme:neutralLight, default: #edebe9]";
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+  }
+
+  th:last-child,
+  td:last-child {
+    width: 40px;
+    text-align: center;
+  }
+
+  th {
+    font-weight: 600;
+    background-color: "[theme:neutralLighter, default: #f3f2f1]";
+  }
+
+  tr:hover td {
+    background-color: "[theme:neutralLighter, default: #f3f2f1]";
+  }
+}
+
+.propsCell {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.urlPicker {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 12px 0;
+
+  > :first-child {
+    flex: 1;
+  }
+}
+
+.error {
+  color: "[theme:errorText, default: #a4262c]";
+}

@@ -1,0 +1,19 @@
+{
+  "@microsoft/generator-sharepoint": {
+    "useGulp": false,
+    "plusBeta": false,
+    "isCreatingSolution": true,
+    "nodeVersion": "22.22.1",
+    "sdksVersions": {},
+    "version": "1.22.2",
+    "libraryName": "show-extensions",
+    "libraryId": "d27dea79-1bb8-4aa5-bf58-c3159141023a",
+    "environment": "spo",
+    "packageManager": "npm",
+    "solutionName": "show-extensions",
+    "solutionShortDescription": "show-extensions description",
+    "skipFeatureDeployment": true,
+    "isDomainIsolated": false,
+    "componentType": "webpart"
+  }
+}
