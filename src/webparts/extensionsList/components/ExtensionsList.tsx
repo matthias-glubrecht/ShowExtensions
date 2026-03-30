@@ -1,74 +1,23 @@
 import * as React from 'react';
 import styles from './ExtensionsList.module.scss';
 import type { IExtensionsListProps } from './IExtensionsListProps';
+import type { IExtensionsListState } from './IExtensionsListState';
+import type { IUserCustomAction } from './IUserCustomAction';
+import type { ICatalogExtension } from './ICatalogExtension';
 import { SPHttpClient, ISPHttpClientOptions } from '@microsoft/sp-http';
 import * as JSZip from 'jszip';
 import {
   Pivot, PivotItem,
-  PrimaryButton, DefaultButton, IconButton,
-  Dialog, DialogType, DialogFooter,
-  TextField, Dropdown, IDropdownOption,
-  VirtualizedComboBox, IComboBox, IComboBoxOption,
-  ContextualMenu, IContextualMenuItem,
-  Spinner, SpinnerSize, MessageBar, MessageBarType
+  Dropdown, IDropdownOption,
+  IconButton,
+  MessageBar, MessageBarType
 } from '@fluentui/react';
-
-interface IUserCustomAction {
-  Id: string;
-  Title: string;
-  ClientSideComponentId: string;
-  ClientSideComponentProperties: string;
-  Location: string;
-  Scope: string;
-}
-
-interface ICatalogExtension {
-  title: string;
-  id: string;
-  extensionType: string;
-  packageName: string;
-}
-
-interface IExtensionsListState {
-  webActions: IUserCustomAction[];
-  siteActions: IUserCustomAction[];
-  catalogExtensions: ICatalogExtension[];
-  loadingWeb: boolean;
-  loadingSite: boolean;
-  loadingCatalog: boolean;
-  error: string;
-  // Custom URLs for site selection
-  customWebUrl: string;
-  customSiteUrl: string;
-  availableWebs: IComboBoxOption[];
-  availableSites: IComboBoxOption[];
-  // Register dialog
-  showRegisterDialog: boolean;
-  registerComponentId: string;
-  registerTitle: string;
-  registerLocation: string;
-  registerScope: string;
-  registerProperties: string;
-  registerRegistrationType: string;
-  registerRegistrationId: string;
-  registerSequence: string;
-  registering: boolean;
-  registerError: string;
-  // Status message
-  statusMessage: string;
-  statusType: MessageBarType;
-  // Context menu
-  contextMenuTarget: MouseEvent | null;
-  contextMenuValue: string;
-  // ComboBox filters
-  webFilter: string;
-  siteFilter: string;
-}
+import ActionsTab from './ActionsTab';
+import CatalogTab from './CatalogTab';
+import RegisterDialog from './RegisterDialog';
+import WebTree from './WebTree';
 
 export default class ExtensionsList extends React.Component<IExtensionsListProps, IExtensionsListState> {
-
-  private _webComboRef = React.createRef<IComboBox>();
-  private _siteComboRef = React.createRef<IComboBox>();
 
   constructor(props: IExtensionsListProps) {
     super(props);
@@ -76,15 +25,15 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
       webActions: [],
       siteActions: [],
       catalogExtensions: [],
-      loadingWeb: true,
+      loadingWeb: false,
       loadingSite: true,
       loadingCatalog: true,
       error: '',
       customWebUrl: props.siteUrl,
       customSiteUrl: props.siteCollectionUrl,
-      availableWebs: [{ key: props.siteUrl, text: props.siteUrl }],
       availableSites: [{ key: props.siteCollectionUrl, text: props.siteCollectionUrl }],
       showRegisterDialog: false,
+      editActionId: '',
       registerComponentId: '',
       registerTitle: '',
       registerLocation: 'ClientSideExtension.ApplicationCustomizer',
@@ -97,20 +46,15 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
       registerError: '',
       statusMessage: '',
       statusType: MessageBarType.success,
-      contextMenuTarget: null,
-      contextMenuValue: '',
-      webFilter: '',
-      siteFilter: ''
+      activeTab: 'Site'
     };
   }
 
   public componentDidMount(): void {
-    this._loadWebActions();
-    this._loadSiteActions();
-    this._loadCatalogExtensions();
+    this._loadSiteActions().catch(console.error);
+    this._loadCatalogExtensions().catch(console.error);
     if (this.props.enableSiteSelection) {
-      this._loadAvailableWebs();
-      this._loadAvailableSites();
+      this._loadAvailableSites().catch(console.error);
     }
   }
 
@@ -122,35 +66,13 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
     return this.state.customSiteUrl || this.props.siteCollectionUrl;
   }
 
-  // ─── Load available webs (subwebs of current site collection) ───
-  private async _loadAvailableWebs(): Promise<void> {
-    try {
-      const response = await this.props.spHttpClient.get(
-        `${this.props.siteCollectionUrl}/_api/web/webs?$select=Title,Url`,
-        SPHttpClient.configurations.v1
-      );
-      if (!response.ok) return;
-      const data = await response.json();
-      const webs: IComboBoxOption[] = [
-        { key: this.props.siteUrl, text: `${this.props.siteUrl} (current)` }
-      ];
-      for (const w of (data.value || [])) {
-        if (w.Url !== this.props.siteUrl) {
-          webs.push({ key: w.Url, text: `${w.Title} — ${w.Url}` });
-        }
-      }
-      this.setState({ availableWebs: webs });
-    } catch (err) {
-      console.error('[ExtensionsList] Error loading webs:', err);
-    }
-  }
-
   // ─── Load available site collections via Search (paginated, 500 per batch) ───
   private async _loadAvailableSites(): Promise<void> {
     const batchSize = 500;
-    const sites: IComboBoxOption[] = [];
+    const sites: IDropdownOption[] = [];
     let startRow = 0;
     let totalRows = 0;
+    const currentHost = new URL(this.props.siteUrl).host;
 
     try {
       do {
@@ -170,6 +92,9 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
           const title = cells.find((c: { Key: string }) => c.Key === 'Title')?.Value || '';
           const path = cells.find((c: { Key: string }) => c.Key === 'Path')?.Value || '';
           if (path) {
+            try {
+              if (new URL(path).host !== currentHost) continue;
+            } catch { continue; }
             const normalized = path.replace(/\/$/, '');
             const isCurrent = normalized === this.props.siteCollectionUrl.replace(/\/$/, '');
             sites.push({
@@ -193,12 +118,14 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
   private async _loadWebActions(): Promise<void> {
     try {
       const response = await this.props.spHttpClient.get(
-        `${this._effectiveWebUrl}/_api/web/UserCustomActions?$filter=Location eq 'ClientSideExtension.ApplicationCustomizer' or startswith(Location,'ClientSideExtension.')`,
+        `${this._effectiveWebUrl}/_api/web/UserCustomActions`,
         SPHttpClient.configurations.v1
       );
       if (!response.ok) throw new Error(`Web UserCustomActions: ${response.status}`);
       const data = await response.json();
-      const actions: IUserCustomAction[] = (data.value || []).map(
+      const actions: IUserCustomAction[] = (data.value || [])
+        .filter((a: { Location: string }) => a.Location && a.Location.indexOf('ClientSideExtension.') === 0)
+        .map(
         (a: { Id: string; Title: string; ClientSideComponentId: string; ClientSideComponentProperties: string; Location: string }) => ({
           Id: a.Id,
           Title: a.Title || '',
@@ -219,12 +146,14 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
   private async _loadSiteActions(): Promise<void> {
     try {
       const response = await this.props.spHttpClient.get(
-        `${this._effectiveSiteUrl}/_api/site/UserCustomActions?$filter=Location eq 'ClientSideExtension.ApplicationCustomizer' or startswith(Location,'ClientSideExtension.')`,
+        `${this._effectiveSiteUrl}/_api/site/UserCustomActions`,
         SPHttpClient.configurations.v1
       );
       if (!response.ok) throw new Error(`Site UserCustomActions: ${response.status}`);
       const data = await response.json();
-      const actions: IUserCustomAction[] = (data.value || []).map(
+      const actions: IUserCustomAction[] = (data.value || [])
+        .filter((a: { Location: string }) => a.Location && a.Location.indexOf('ClientSideExtension.') === 0)
+        .map(
         (a: { Id: string; Title: string; ClientSideComponentId: string; ClientSideComponentProperties: string; Location: string }) => ({
           Id: a.Id,
           Title: a.Title || '',
@@ -363,9 +292,14 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
     this.setState({ registering: true });
 
     const baseUrl = registerScope === 'Web' ? this._effectiveWebUrl : this._effectiveSiteUrl;
-    const endpoint = registerScope === 'Web'
-      ? `${baseUrl}/_api/web/UserCustomActions`
-      : `${baseUrl}/_api/site/UserCustomActions`;
+    const { editActionId } = this.state;
+    const endpoint = editActionId
+      ? (registerScope === 'Web'
+        ? `${baseUrl}/_api/web/UserCustomActions('${editActionId}')`
+        : `${baseUrl}/_api/site/UserCustomActions('${editActionId}')`)
+      : (registerScope === 'Web'
+        ? `${baseUrl}/_api/web/UserCustomActions`
+        : `${baseUrl}/_api/site/UserCustomActions`);
 
     const body: Record<string, string | number> = {
       Title: registerTitle,
@@ -387,6 +321,7 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
     }
 
     const options: ISPHttpClientOptions = {
+      headers: editActionId ? { 'X-HTTP-Method': 'MERGE', 'If-Match': '*' } : {},
       body: JSON.stringify(body)
     };
 
@@ -399,9 +334,10 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
 
       this.setState({
         showRegisterDialog: false,
+        editActionId: '',
         registering: false,
         registerError: '',
-        statusMessage: 'Extension registered successfully.',
+        statusMessage: editActionId ? 'Extension updated successfully.' : 'Extension registered successfully.',
         statusType: MessageBarType.success
       });
 
@@ -422,18 +358,43 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
   }
 
   private _openRegisterDialog(componentId?: string, title?: string, extensionType?: string): void {
-    let location = 'ClientSideExtension.ApplicationCustomizer';
-    if (extensionType === 'ListViewCommandSet') location = 'ClientSideExtension.ListViewCommandSet';
-    else if (extensionType === 'FieldCustomizer') location = 'ClientSideExtension.ListViewCommandSet.FieldCustomizer';
+    const locationMap: Record<string, string> = {
+      'ApplicationCustomizer': 'ClientSideExtension.ApplicationCustomizer',
+      'ListViewCommandSet': 'ClientSideExtension.ListViewCommandSet',
+      'FieldCustomizer': 'ClientSideExtension.ListViewCommandSet.FieldCustomizer',
+      'FormCustomizer': 'ClientSideExtension.FormCustomizer',
+      'SearchQueryModifier': 'ClientSideExtension.SearchQueryModifier'
+    };
+    const location = (extensionType && locationMap[extensionType]) || 'ClientSideExtension.ApplicationCustomizer';
+    const needsRegistration = location.startsWith('ClientSideExtension.ListViewCommandSet')
+      || location === 'ClientSideExtension.FormCustomizer';
 
     this.setState({
       showRegisterDialog: true,
+      editActionId: '',
       registerComponentId: componentId || '',
       registerTitle: title || '',
       registerLocation: location,
       registerScope: 'Web',
       registerProperties: '',
-      registerRegistrationType: (extensionType === 'ListViewCommandSet' || extensionType === 'FieldCustomizer') ? 'List' : 'None',
+      registerRegistrationType: needsRegistration ? 'List' : 'None',
+      registerRegistrationId: '',
+      registerSequence: '',
+      registering: false,
+      registerError: ''
+    });
+  }
+
+  private _openEditDialog(action: IUserCustomAction): void {
+    this.setState({
+      showRegisterDialog: true,
+      editActionId: action.Id,
+      registerComponentId: action.ClientSideComponentId,
+      registerTitle: action.Title,
+      registerLocation: action.Location,
+      registerScope: action.Scope,
+      registerProperties: action.ClientSideComponentProperties,
+      registerRegistrationType: 'None',
       registerRegistrationId: '',
       registerSequence: '',
       registering: false,
@@ -457,307 +418,117 @@ export default class ExtensionsList extends React.Component<IExtensionsListProps
             {statusMessage}
           </MessageBar>
         )}
-        <Pivot>
-          <PivotItem headerText="Web Extensions">
-            {this.props.enableSiteSelection && (
-              <div className={styles.urlPicker}>
-                <VirtualizedComboBox
-                  componentRef={this._webComboRef}
-                  label="Web"
-                  selectedKey={this.state.customWebUrl}
-                  options={this.state.webFilter
-                    ? this.state.availableWebs.filter(o => o.text.toLowerCase().indexOf(this.state.webFilter.toLowerCase()) >= 0)
-                    : this.state.availableWebs}
-                  allowFreeform={true}
-                  autoComplete="off"
-                  onInputValueChange={(text) => {
-                    this.setState({ webFilter: text || '' });
-                    if (text) this._webComboRef.current?.focus(true);
+        <Pivot
+          defaultSelectedKey="Site"
+          onLinkClick={(item) => {
+            const key = item?.props.itemKey || '';
+            this.setState({ activeTab: key, statusMessage: '' });
+            if (key === 'Web' && this.state.customWebUrl && this.state.webActions.length === 0 && !this.state.loadingWeb) {
+              this.setState({ loadingWeb: true }, () => this._loadWebActions().catch(console.error));
+            }
+          }}
+        >
+          <PivotItem headerText="Web Extensions" itemKey="Web">
+            <div className={styles.webTabLayout}>
+              <div className={styles.webTreePane}>
+                <WebTree
+                  spHttpClient={this.props.spHttpClient}
+                  rootUrl={this._effectiveSiteUrl}
+                  selectedUrl={this.state.customWebUrl}
+                  onSelect={(url) => {
+                    this.setState({
+                      customWebUrl: url,
+                      loadingWeb: true,
+                      statusMessage: ''
+                    }, () => this._loadWebActions().catch(console.error));
                   }}
-                  onChange={(_, opt, _idx, value) => {
-                    const url = opt ? (opt.key as string) : (value || '');
-                    this.setState({ customWebUrl: url, loadingWeb: true, webFilter: '' }, () => this._loadWebActions());
-                  }}
-                  styles={{ root: { flex: 1 } }}
+                />
+                <IconButton
+                  iconProps={{ iconName: 'NavigateExternalInline' }}
+                  title="Open in browser"
+                  ariaLabel="Open web URL in browser"
+                  onClick={() => window.open(this._effectiveWebUrl, '_blank', 'noopener,width=1280,height=800')}
+                  styles={{ root: { marginTop: 8 } }}
                 />
               </div>
-            )}
-            {this._renderActionsTab('Web')}
+              <div className={styles.webExtensionsPane}>
+                <ActionsTab
+                  scope="Web"
+                  loading={this.state.loadingWeb}
+                  actions={this.state.webActions}
+                  onRemove={(actionId, scope) => { this._removeAction(actionId, scope).catch(console.error); }}              onEdit={(action) => this._openEditDialog(action)}                  onStatusChange={(message, type) => this.setState({ statusMessage: message, statusType: type })}
+                />
+              </div>
+            </div>
           </PivotItem>
-          <PivotItem headerText="Site Extensions">
+          <PivotItem headerText="Site Extensions" itemKey="Site">
             {this.props.enableSiteSelection && (
               <div className={styles.urlPicker}>
-                <VirtualizedComboBox
-                  componentRef={this._siteComboRef}
+                <Dropdown
                   label="Site Collection"
                   selectedKey={this.state.customSiteUrl}
-                  options={this.state.siteFilter
-                    ? this.state.availableSites.filter(o => o.text.toLowerCase().indexOf(this.state.siteFilter.toLowerCase()) >= 0)
-                    : this.state.availableSites}
-                  allowFreeform={true}
-                  autoComplete="off"
-                  onInputValueChange={(text) => {
-                    this.setState({ siteFilter: text || '' });
-                    if (text) this._siteComboRef.current?.focus(true);
-                  }}
-                  onChange={(_, opt, _idx, value) => {
-                    const url = opt ? (opt.key as string) : (value || '');
-                    this.setState({ customSiteUrl: url, loadingSite: true, siteFilter: '' }, () => this._loadSiteActions());
+                  options={this.state.availableSites}
+                  onChange={(_, opt) => {
+                    if (!opt || (opt.key as string) === this.state.customSiteUrl) return;
+                    const url = opt.key as string;
+                    this.setState({
+                      customSiteUrl: url,
+                      customWebUrl: url,
+                      loadingSite: true,
+                      webActions: [],
+                      loadingWeb: false,
+                      statusMessage: ''
+                    }, () => {
+                      this._loadSiteActions().catch(console.error);
+                    });
                   }}
                   styles={{ root: { flex: 1 } }}
                 />
+                <IconButton
+                  iconProps={{ iconName: 'NavigateExternalInline' }}
+                  title="Open in browser"
+                  ariaLabel="Open site collection URL in browser"
+                  onClick={() => window.open(this._effectiveSiteUrl, '_blank', 'noopener,width=1280,height=800')}
+                />
               </div>
             )}
-            {this._renderActionsTab('Site')}
+            <ActionsTab
+              scope="Site"
+              loading={this.state.loadingSite}
+              actions={this.state.siteActions}
+              onRemove={(actionId, scope) => { this._removeAction(actionId, scope).catch(console.error); }}
+              onEdit={(action) => this._openEditDialog(action)}
+              onStatusChange={(message, type) => this.setState({ statusMessage: message, statusType: type })}
+            />
           </PivotItem>
-          <PivotItem headerText="App Catalog">
-            {this._renderCatalogTab()}
+          <PivotItem headerText="App Catalog" itemKey="Catalog">
+            <CatalogTab
+              extensions={this.state.catalogExtensions}
+              loading={this.state.loadingCatalog}
+              onRegister={(componentId, title, extensionType) => this._openRegisterDialog(componentId, title, extensionType)}
+            />
           </PivotItem>
         </Pivot>
-        {this._renderRegisterDialog()}
-        {this._renderContextMenu()}
+        <RegisterDialog
+          hidden={!this.state.showRegisterDialog}
+          isEditing={!!this.state.editActionId}
+          scopeDisabled={!!this.state.editActionId}
+          targetUrl={this.state.registerScope === 'Web' ? this._effectiveWebUrl : this._effectiveSiteUrl}
+          componentId={this.state.registerComponentId}
+          title={this.state.registerTitle}
+          location={this.state.registerLocation}
+          scope={this.state.registerScope}
+          properties={this.state.registerProperties}
+          registrationType={this.state.registerRegistrationType}
+          registrationId={this.state.registerRegistrationId}
+          sequence={this.state.registerSequence}
+          registering={this.state.registering}
+          error={this.state.registerError}
+          onFieldChange={(field, value) => this.setState({ [field]: value } as unknown as Pick<IExtensionsListState, keyof IExtensionsListState>)}
+          onRegister={() => { this._registerAction().catch(console.error); }}
+          onDismiss={() => this.setState({ showRegisterDialog: false })}
+        />
       </div>
-    );
-  }
-
-  private _renderContextMenu(): React.ReactElement | null {
-    const { contextMenuTarget, contextMenuValue } = this.state;
-    if (!contextMenuTarget) return null;
-
-    const items: IContextualMenuItem[] = [
-      {
-        key: 'copy',
-        text: 'Copy properties',
-        iconProps: { iconName: 'Copy' },
-        onClick: () => {
-          navigator.clipboard.writeText(contextMenuValue).then(
-            () => this.setState({ statusMessage: 'Properties copied to clipboard.', statusType: MessageBarType.success }),
-            () => this.setState({ statusMessage: 'Failed to copy to clipboard.', statusType: MessageBarType.error })
-          );
-        }
-      }
-    ];
-
-    return (
-      <ContextualMenu
-        items={items}
-        target={contextMenuTarget}
-        onDismiss={() => this.setState({ contextMenuTarget: null, contextMenuValue: '' })}
-      />
-    );
-  }
-
-  private _renderActionsTab(scope: 'Web' | 'Site'): React.ReactElement {
-    const loading = scope === 'Web' ? this.state.loadingWeb : this.state.loadingSite;
-    const actions = scope === 'Web' ? this.state.webActions : this.state.siteActions;
-
-    if (loading) {
-      return <Spinner size={SpinnerSize.medium} label={`Loading ${scope.toLowerCase()} extensions...`} />;
-    }
-
-    if (actions.length === 0) {
-      return <p>No extensions registered at {scope.toLowerCase()} level.</p>;
-    }
-
-    return (
-      <table className={styles.extensionsTable}>
-        <thead>
-          <tr>
-            <th>Title</th>
-            <th>Component Id</th>
-            <th>Location</th>
-            <th>Properties</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {actions.map(action => (
-            <tr key={action.Id}>
-              <td>{action.Title}</td>
-              <td>{action.ClientSideComponentId}</td>
-              <td>{action.Location}</td>
-              <td
-                className={styles.propsCell}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  this.setState({ contextMenuTarget: e.nativeEvent, contextMenuValue: action.ClientSideComponentProperties || '' });
-                }}
-              >{action.ClientSideComponentProperties}</td>
-              <td>
-                <IconButton
-                  iconProps={{ iconName: 'Delete' }}
-                  title="Remove"
-                  ariaLabel="Remove extension"
-                  onClick={() => { this._removeAction(action.Id, scope).catch(console.error); }}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    );
-  }
-
-  private _renderCatalogTab(): React.ReactElement {
-    const { catalogExtensions, loadingCatalog } = this.state;
-
-    if (loadingCatalog) {
-      return <Spinner size={SpinnerSize.medium} label="Loading App Catalog extensions..." />;
-    }
-
-    if (catalogExtensions.length === 0) {
-      return <p>No extensions found in the App Catalog.</p>;
-    }
-
-    return (
-      <table className={styles.extensionsTable}>
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Type</th>
-            <th>Id</th>
-            <th>Package</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {catalogExtensions.map((ext, idx) => (
-            <tr key={idx}>
-              <td>{ext.title}</td>
-              <td>{ext.extensionType}</td>
-              <td>{ext.id}</td>
-              <td>{ext.packageName}</td>
-              <td>
-                <IconButton
-                  iconProps={{ iconName: 'Add' }}
-                  title="Register"
-                  ariaLabel="Register extension"
-                  onClick={() => this._openRegisterDialog(ext.id, ext.title, ext.extensionType)}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    );
-  }
-
-  private _renderRegisterDialog(): React.ReactElement {
-    const {
-      showRegisterDialog, registerComponentId, registerTitle,
-      registerLocation, registerScope, registerProperties, registering,
-      registerRegistrationType, registerRegistrationId, registerSequence,
-      registerError
-    } = this.state;
-
-    const targetUrl = registerScope === 'Web' ? this._effectiveWebUrl : this._effectiveSiteUrl;
-
-    const locationOptions: IDropdownOption[] = [
-      { key: 'ClientSideExtension.ApplicationCustomizer', text: 'ApplicationCustomizer' },
-      { key: 'ClientSideExtension.ListViewCommandSet', text: 'ListViewCommandSet' },
-      { key: 'ClientSideExtension.ListViewCommandSet.FieldCustomizer', text: 'FieldCustomizer' }
-    ];
-
-    const scopeOptions: IDropdownOption[] = [
-      { key: 'Web', text: 'Web' },
-      { key: 'Site', text: 'Site' }
-    ];
-
-    const registrationTypeOptions: IDropdownOption[] = [
-      { key: 'None', text: 'None' },
-      { key: 'List', text: 'List' },
-      { key: 'ContentType', text: 'Content Type' },
-      { key: 'ProgId', text: 'ProgId' },
-      { key: 'FileExtension', text: 'File Extension' }
-    ];
-
-    const showRegistrationFields = registerLocation === 'ClientSideExtension.ListViewCommandSet'
-      || registerLocation === 'ClientSideExtension.ListViewCommandSet.FieldCustomizer';
-
-    return (
-      <Dialog
-        hidden={!showRegisterDialog}
-        onDismiss={() => this.setState({ showRegisterDialog: false })}
-        dialogContentProps={{
-          type: DialogType.normal,
-          title: 'Register Extension',
-          subText: `Target: ${targetUrl}`
-        }}
-        modalProps={{ isBlocking: true }}
-        minWidth={480}
-      >
-        {registerError && (
-          <MessageBar
-            messageBarType={MessageBarType.error}
-            onDismiss={() => this.setState({ registerError: '' })}
-            dismissButtonAriaLabel="Close"
-          >
-            {registerError}
-          </MessageBar>
-        )}
-        <TextField
-          label="Title"
-          value={registerTitle}
-          onChange={(_, v) => this.setState({ registerTitle: v || '' })}
-        />
-        <TextField
-          label="Component Id"
-          value={registerComponentId}
-          onChange={(_, v) => this.setState({ registerComponentId: v || '' })}
-        />
-        <Dropdown
-          label="Location"
-          selectedKey={registerLocation}
-          options={locationOptions}
-          onChange={(_, opt) => opt && this.setState({ registerLocation: opt.key as string })}
-        />
-        <Dropdown
-          label="Scope"
-          selectedKey={registerScope}
-          options={scopeOptions}
-          onChange={(_, opt) => opt && this.setState({ registerScope: opt.key as string })}
-        />
-        {showRegistrationFields && (
-          <>
-            <Dropdown
-              label="Registration Type"
-              selectedKey={registerRegistrationType}
-              options={registrationTypeOptions}
-              onChange={(_, opt) => opt && this.setState({ registerRegistrationType: opt.key as string })}
-            />
-            <TextField
-              label="Registration Id"
-              placeholder="e.g. 100 (GenericList), 101 (DocumentLibrary)"
-              value={registerRegistrationId}
-              onChange={(_, v) => this.setState({ registerRegistrationId: v || '' })}
-            />
-          </>
-        )}
-        <TextField
-          label="Sequence"
-          placeholder="e.g. 10000"
-          value={registerSequence}
-          onChange={(_, v) => this.setState({ registerSequence: v || '' })}
-        />
-        <TextField
-          label="Client Side Component Properties (JSON)"
-          multiline rows={3}
-          value={registerProperties}
-          onChange={(_, v) => this.setState({ registerProperties: v || '' })}
-        />
-        <DialogFooter>
-          <PrimaryButton
-            text="Register"
-            onClick={() => { this._registerAction().catch(console.error); }}
-            disabled={registering || !registerComponentId}
-          />
-          <DefaultButton
-            text="Cancel"
-            onClick={() => this.setState({ showRegisterDialog: false })}
-            disabled={registering}
-          />
-        </DialogFooter>
-      </Dialog>
     );
   }
 }

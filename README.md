@@ -19,7 +19,8 @@ The web part provides three tabs:
 ### Web Extensions
 - Lists all `UserCustomActions` registered at the **web** scope that have a `ClientSideExtension.*` location.
 - Each row shows the Title, Component Id, Location, and Client-Side Component Properties.
-- A **Delete** button per row to remove individual registrations.
+- An **Edit** button per row to modify an existing registration.
+- A **Delete** button per row to remove individual registrations (with confirmation dialog).
 - Right-click the Properties cell to **copy properties to clipboard**.
 
 ### Site Extensions
@@ -33,19 +34,19 @@ The web part provides three tabs:
 - Parses the `ComponentManifest` XML attribute (HTML-encoded JSON) to extract the **extension type** (`ApplicationCustomizer`, `ListViewCommandSet`, `FieldCustomizer`, `FormCustomizer`) and **alias**.
 - Each row has a **Register** button that opens a dialog to create a new `UserCustomAction`.
 
-### Register Dialog
+### Register / Edit Dialog
 - **Title** — display name for the custom action.
-- **Component Id** — pre-filled from the App Catalog row.
-- **Location** — dropdown: `ApplicationCustomizer`, `ListViewCommandSet`, `FieldCustomizer`.
+- **Component Id** — pre-filled from the App Catalog row (or from the existing action when editing).
+- **Location** — dropdown: `ApplicationCustomizer`, `ListViewCommandSet`, `ListViewCommandSet.CommandBar`, `ListViewCommandSet.ContextMenu`, `FieldCustomizer`, `FormCustomizer`, `SearchQueryModifier`.
 - **Scope** — `Web` or `Site`.
-- **Registration Type / Registration Id** — shown only for `ListViewCommandSet` and `FieldCustomizer` (e.g. List template id `100` for GenericList).
+- **Registration Type / Registration Id** — shown only for `ListViewCommandSet` and `FieldCustomizer` (e.g. List template id `100` for Custom List).
 - **Sequence** — execution order.
-- **Client Side Component Properties** — JSON configuration string.
+- **Client Side Component Properties** — edited with an embedded **Monaco JSON editor** (bundled locally, no CDN dependency).
 
 ### Enable Site Selection (Web Part Property)
-When toggled on in the property pane, the Web and Site tabs display a **ComboBox with typeahead** to select a different web or site collection:
-- **Web selector** — loads subwebs from `/_api/web/webs`.
-- **Site selector** — loads site collections via the SharePoint Search API (`contentclass:STS_Site`).
+When toggled on in the property pane, the Web and Site tabs display selectors to target a different web or site collection:
+- **Web selector** — a **hierarchical tree view** that loads subwebs from `/_api/web/webs` with expand/collapse navigation.
+- **Site selector** — a **Fluent UI Dropdown** that loads site collections via the SharePoint Search API (`contentclass:STS_Site`).
 
 Selecting a different URL reloads the extensions for that target, and all register/remove operations use the selected URL.
 
@@ -64,6 +65,7 @@ Selecting a different URL reloads the extensions for that target, and all regist
 | Fluent UI (v8) | ^8.106.4 |
 | TypeScript | ~5.8 |
 | JSZip | ^3.10.1 |
+| Monaco Editor | ^0.55.1 (via `@monaco-editor/react` ^4.7.0) |
 | Build tooling | Heft (`@microsoft/spfx-heft-plugins`) |
 
 ## Getting Started
@@ -100,24 +102,6 @@ The package is configured with `skipFeatureDeployment: true`, so it can be made 
 ## Disclaimer
 
 **THIS CODE IS PROVIDED _AS IS_ WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING ANY IMPLIED WARRANTIES OF FITNESS FOR A PARTICULAR PURPOSE, MERCHANTABILITY, OR NON-INFRINGEMENT.**
-
-> Include any additional steps as needed.
-
-Other build commands can be listed using `heft --help`.
-
-## Features
-
-Description of the extension that expands upon high-level summary above.
-
-This extension illustrates the following concepts:
-
-- topic 1
-- topic 2
-- topic 3
-
-> Notice that better pictures and documentation will increase the sample usage and the value you are providing for others. Thanks for your submissions advance.
-
-> Share your web part with others through Microsoft 365 Patterns and Practices program to get visibility and exposure. More details on the community, open-source projects and other activities from http://aka.ms/m365pnp.
 
 ## References
 

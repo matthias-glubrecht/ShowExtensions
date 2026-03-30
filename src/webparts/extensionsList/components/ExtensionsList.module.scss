@@ -59,3 +59,74 @@
 .error {
   color: "[theme:errorText, default: #a4262c]";
 }
+
+// ─── Web tab split layout ───
+.webTabLayout {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.webTreePane {
+  min-width: 200px;
+  max-width: 300px;
+  border-right: 1px solid "[theme:neutralLight, default: #edebe9]";
+  padding-right: 12px;
+  overflow-y: auto;
+}
+
+.webExtensionsPane {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+}
+
+// ─── Web tree ───
+.webTree {
+  font-size: 13px;
+}
+
+.webTreeNode {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  cursor: pointer;
+  border-radius: 2px;
+  white-space: nowrap;
+
+  &:hover {
+    background-color: "[theme:neutralLighter, default: #f3f2f1]";
+  }
+
+  &:focus {
+    outline: 1px solid "[theme:themePrimary, default: #0078d4]";
+    outline-offset: -1px;
+  }
+}
+
+.webTreeNodeSelected {
+  background-color: "[theme:themeLight, default: #c7e0f4]";
+  font-weight: 600;
+}
+
+.webTreeExpander {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  flex-shrink: 0;
+  cursor: pointer;
+  font-size: 10px;
+}
+
+.webTreeIcon {
+  margin-right: 6px;
+  font-size: 14px;
+  flex-shrink: 0;
+  color: "[theme:themePrimary, default: #0078d4]";
+}
+
+.webTreeLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
